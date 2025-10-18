@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WCLM — Watchboard (15 watchfaces) + Moon Phase</title>
+
+  <!-- PWA manifest and icons -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  <style>
+    :root{
+      --bg:#0b1220;
+      --card-bg: linear-gradient(180deg,#071224 0%, #071528 100%);
+      --muted:#9aa4b2;
+      --glass: rgba(255,255,255,0.03);
+      --radius:14px;
+      --gap:16px;
+      --accent: #60a5fa;
+      --accent2: #5eead4;
+      color-scheme: dark;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0}
+    body{
+      background:
+        radial-gradient(1200px 600px at 10% 10%, rgba(96,165,250,0.06), transparent 12%),
+        radial-gradient(900px 400px at 90% 90%, rgba(94,234,212,0.03), transparent 12%),
+        var(--bg);
+      color:#e6eef6;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      padding:22px;
+      display:flex;
+      justify-content:center;
+    }
+
+    .app { width:100%; max-width:1180px; }
+
+    header{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:12px; }
+    header h1{margin:0;font-size:1.1rem}
+    header p{margin:4px 0 0 0;color:var(--muted);font-size:0.92rem}
+
+    .controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:12px 0 18px 0; }
+    .control { background:var(--card-bg); border:1px solid rgba(255,255,255,0.03); padding:10px; border-radius:10px; display:flex; gap:8px; align-items:center; }
+    .control label{color:var(--muted);font-size:0.86rem;margin-right:6px}
+    .control input[type="date"], .control select, .control input[type="text"]{ background:transparent;border:1px solid rgba(255,255,255,0.04);color:inherit;padding:6px 8px;border-radius:8px; outline:none; }
+    .btn{ background:linear-gradient(180deg,var(--accent2),var(--accent)); color:#03203a;border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:700; }
+    .btn.secondary{ background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600 }
+
+    .layout { display:grid; grid-template-columns: 1fr 380px; gap:16px; align-items:start; }
+    @media (max-width:1100px){ .layout{grid-template-columns:1fr} }
+
+    .watches { display:grid; grid-template-columns: repeat(auto-fill,minmax(240px,1fr)); gap:var(--gap); }
+
+    .watch { background:var(--card-bg); border-radius:12px; padding:14px; border:1px solid rgba(255,255,255,0.03); box-shadow: 0 10px 30px rgba(2,6,23,0.6); min-height:300px; position:relative; overflow:hidden; display:flex; flex-direction:column; gap:10px; }
+
+    .watch .meta{ display:flex; justify-content:space-between; align-items:center; }
+    .watch .title{font-weight:700}
+    .watch .sub{color:var(--muted);font-size:0.86rem}
+
+    .face { margin:6px auto 0 auto; width:200px;height:200px;border-radius:50%; position:relative; display:grid; place-items:center; border:1px solid rgba(255,255,255,0.03); box-shadow: inset 0 8px 18px rgba(0,0,0,0.6); overflow:hidden; background: radial-gradient(circle at 30% 20%, rgba(255,255,255,0.02), transparent 25%), rgba(8,10,12,0.35); }
+
+    .tick{position:absolute;left:50%;top:3%;width:2px;height:10%;background:rgba(255,255,255,0.9);transform-origin:50% 90%;border-radius:2px}
+    .tick.small{height:6%;background:rgba(255,255,255,0.06)}
+    .pin{position:absolute;width:9px;height:9px;border-radius:50%;background:linear-gradient(180deg,#fff,#cfd8e3);z-index:6}
+    .hand{position:absolute;left:50%;top:50%;transform-origin:50% 90%;transform:translate(-50%,-50%) rotate(0deg);border-radius:6px}
+    .hand.hour{width:8px;height:52px;background:var(--accent);z-index:5}
+    .hand.minute{width:6px;height:74px;background:var(--accent2);z-index:5}
+    .hand.second{width:2px;height:90px;background:#ffd166;z-index:5}
+
+    .digital{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:6px}
+    .time-large{font-variant-numeric:tabular-nums;font-size:1.28rem;font-weight:800}
+    .tz-info{color:var(--muted);font-size:0.9rem}
+
+    .panel { background:var(--card-bg); border-radius:12px;padding:14px;border:1px solid rgba(255,255,255,0.03); box-shadow: 0 10px 30px rgba(2,6,23,0.6); display:flex;flex-direction:column;gap:12px; }
+
+    .moon-photo { width:220px;height:220px;border-radius:50%;overflow:hidden;margin:0 auto;display:block;border:1px solid rgba(255,255,255,0.02); object-fit:cover; box-shadow:0 8px 20px rgba(0,0,0,0.6); background:#000; }
+
+    .moon-stats{text-align:center}
+    .moon-stats .illum{font-size:1.6rem;font-weight:800}
+    .moon-stats .ph{color:var(--muted);margin-top:4px}
+    .moon-credit{color:var(--muted);font-size:0.78rem;text-align:center;margin-top:6px}
+
+    /* numeric markers: centered and positioned using transform rotate+translate (keeps upright) */
+    .num-mark {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform-origin: center center;
+      color: rgba(255,255,255,0.95);
+      font-weight: 700;
+      pointer-events: none;
+      user-select: none;
+      white-space: nowrap;
+      font-size: 14px;
+    }
+
+    /* pattern color variations (15) kept simple */
+    .pattern-1 .hand.hour{background:#60a5fa}
+    .pattern-1 .hand.minute{background:#5eead4}
+    .pattern-1 .hand.second{background:#ffd166}
+    .pattern-2 .hand.hour{background:#f97316}
+    .pattern-3 .hand.hour{background:#f59e0b}
+    .pattern-4 .hand.hour{background:#34d399}
+    .pattern-5 .hand.hour{background:#eab308}
+    .pattern-6 .hand.hour{background:#60a5fa}
+    .pattern-7 .hand.hour{background:#f43f5e}
+    .pattern-8 .hand.hour{background:#94a3b8}
+    .pattern-9 .hand.hour{background:#60a5fa}
+    .pattern-10 .hand.hour{background:#34d399}
+    .pattern-11 .hand.hour{background:#fb7185}
+    .pattern-12 .hand.hour{background:#60a5fa}
+    .pattern-13 .hand.hour{background:#0ea5a5}
+    .pattern-14 .hand.hour{background:#ef4444}
+    .pattern-15 .hand.hour{background:#60a5fa}
+
+    .small{font-size:0.85rem;color:var(--muted)}
+    .muted{color:var(--muted)}
+    .center{text-align:center}
+  </style>
+</head>
+<body>
+  <div class="app" aria-live="polite">
+    <header>
+      <div>
+        <h1>WCLM — Watchboard</h1>
+        <p>Pick date (default Sat 18 Oct 2025), add timezone watches, choose among 15 watchface types.</p>
+      </div>
+      <div class="small muted">User: aemmykun</div>
+    </header>
+
+    <div class="controls">
+      <div class="control">
+        <label for="date-input">Moon date</label>
+        <input id="date-input" type="date" />
+        <button id="date-apply" class="btn">Show phase</button>
+      </div>
+
+      <div class="control">
+        <label for="tz-select">Add timezone</label>
+        <select id="tz-select" style="min-width:260px"></select>
+        <button id="add-watch" class="btn secondary">Add watch</button>
+      </div>
+
+      <div class="control">
+        <label for="pattern-global">Pattern</label>
+        <select id="pattern-global"></select>
+        <button id="apply-all" class="btn secondary">Apply to all</button>
+      </div>
+    </div>
+
+    <div class="layout">
+      <div>
+        <div class="watches" id="watches"></div>
+      </div>
+
+      <aside class="panel" aria-label="Moon panel">
+        <div class="center">
+          <img id="moonImage" class="moon-photo" alt="Moon photo (fallback images used)" />
+        </div>
+
+        <div class="moon-stats center">
+          <div class="illum" id="moon-illum">--%</div>
+          <div class="ph" id="moon-phase-name">—</div>
+          <div class="ph small" id="moon-age">age — d</div>
+          <div class="ph small" id="moon-date">—</div>
+        </div>
+
+        <div class="moon-credit center small muted" id="moon-credit">Photo: —</div>
+
+        <div style="border-top:1px dashed rgba(255,255,255,0.03);padding-top:8px;margin-top:8px" class="small muted">
+          <div>Tips</div>
+          <ul>
+            <li>Pick any date and click "Show phase" to compute lunar phase and use curated images.</li>
+            <li>Add watches and switch patterns. Data is saved locally (localStorage).</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // Lightweight watchboard with 15 patterns and simplified moon image mapping (no NASA search)
+    const DEFAULT_DATE = '2025-10-18';
+    const TIMEZONES = [
+      "UTC","Etc/UTC","Pacific/Auckland","Australia/Melbourne","Australia/Sydney","Australia/Perth","Australia/Adelaide",
+      "Asia/Tokyo","Asia/Shanghai","Asia/Hong_Kong","Asia/Kuching","Asia/Singapore","Asia/Kuala_Lumpur",
+      "Asia/Bangkok","Asia/Ho_Chi_Minh","Asia/Kolkata","Asia/Seoul",
+      "Europe/London","Europe/Paris","Europe/Berlin","Europe/Madrid",
+      "America/New_York","America/Chicago","America/Denver","America/Los_Angeles","America/Toronto","America/Vancouver"
+    ];
+    const PATTERNS = Array.from({length:15}, (_,i) => i+1);
+    const LS_KEY = 'wclm:state';
+
+    let state = loadState();
+
+    // elements
+    const dateInput = document.getElementById('date-input');
+    const dateApply = document.getElementById('date-apply');
+    const tzSelect = document.getElementById('tz-select');
+    const addWatchBtn = document.getElementById('add-watch');
+    const watchesEl = document.getElementById('watches');
+    const patternGlobal = document.getElementById('pattern-global');
+    const applyAllBtn = document.getElementById('apply-all');
+
+    const moonImage = document.getElementById('moonImage');
+    const moonIllum = document.getElementById('moon-illum');
+    const moonPhaseName = document.getElementById('moon-phase-name');
+    const moonAge = document.getElementById('moon-age');
+    const moonDateEl = document.getElementById('moon-date');
+    const moonCredit = document.getElementById('moon-credit');
+
+    function loadState(){
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (!raw) return defaultState();
+        return JSON.parse(raw);
+      } catch(e) { return defaultState(); }
+    }
+    function defaultState(){
+      return {
+        watches: [
+          { id: genId(), label: 'Melbourne', tz: 'Australia/Melbourne', pattern: 1 },
+          { id: genId(), label: 'Kuching', tz: 'Asia/Kuching', pattern: 2 },
+          { id: genId(), label: 'Chiang Mai', tz: 'Asia/Bangkok', pattern: 3 }
+        ],
+        globalPattern: 1,
+        moonDate: DEFAULT_DATE
+      };
+    }
+    function saveState(){ try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
+    function genId(){ return 'w_' + Math.random().toString(36).slice(2,9); }
+
+    function populateTimezoneSelect(){
+      TIMEZONES.forEach(tz => { const o = document.createElement('option'); o.value = tz; o.textContent = tz; tzSelect.appendChild(o); });
+      tzSelect.value = 'Australia/Melbourne';
+    }
+    function populatePatternGlobal(){
+      PATTERNS.forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = `Pattern ${p}`; patternGlobal.appendChild(o); });
+      patternGlobal.value = state.globalPattern || 1;
+    }
+
+    function renderWatches(){
+      watchesEl.innerHTML = '';
+      state.watches.forEach(w=>{
+        const el = document.createElement('div');
+        el.className = `watch pattern-${w.pattern}`;
+        el.dataset.id = w.id;
+        el.innerHTML = `
+          <div class="meta">
+            <div>
+              <div class="title">${escapeHtml(w.label)}</div>
+              <div class="sub">${escapeHtml(w.tz)}</div>
+            </div>
+            <div>
+              <select class="pattern-select small"></select>
+            </div>
+          </div>
+          <div class="face" data-pattern="${w.pattern}"></div>
+          <div class="digital">
+            <div class="time-large" data-time>--:--:--</div>
+            <div class="tz-info" data-offset>UTC±--:-- · <span data-date>—</span></div>
+          </div>
+          <div class="watch-actions">
+            <button class="btn secondary remove">Remove</button>
+            <button class="btn secondary rename">Rename</button>
+          </div>
+        `;
+        watchesEl.appendChild(el);
+
+        const sel = el.querySelector('.pattern-select');
+        PATTERNS.forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = `Pattern ${p}`; sel.appendChild(o); });
+        sel.value = w.pattern;
+        sel.addEventListener('change', () => { w.pattern = Number(sel.value); el.className = `watch pattern-${w.pattern}`; renderFace(el.querySelector('.face'), w.pattern); saveState(); });
+
+        el.querySelector('.remove').addEventListener('click', ()=>{ state.watches = state.watches.filter(x=>x.id !== w.id); saveState(); renderWatches(); });
+        el.querySelector('.rename').addEventListener('click', ()=>{ const n = prompt('Label', w.label); if(n){ w.label = n; saveState(); renderWatches(); } });
+
+        renderFace(el.querySelector('.face'), w.pattern);
+
+        // offset placeholder
+        const offsetEl = el.querySelector('[data-offset]');
+        offsetEl.innerHTML = '';
+        const tnode = document.createTextNode('');
+        offsetEl.appendChild(tnode);
+        const sep = document.createTextNode(' · ');
+        offsetEl.appendChild(sep);
+        const s = document.createElement('span'); s.dataset.date = true; s.textContent = '';
+        offsetEl.appendChild(s);
+      });
+
+      if (state.watches.length === 0){
+        const p = document.createElement('div'); p.className = 'muted small'; p.textContent = 'No watches — add one.'; watchesEl.appendChild(p);
+      }
+    }
+
+    function renderFace(faceEl, pattern){
+      faceEl.innerHTML = '';
+      // bezel for a few patterns
+      if ([2,4,6,9,10,14].includes(pattern)){ const b = document.createElement('div'); b.className='bezel'; faceEl.appendChild(b); }
+      // ticks
+      for (let i=0;i<60;i++){
+        const t = document.createElement('div');
+        t.className = 'tick' + (i%5===0 ? '' : ' small');
+        t.style.transform = `translate(-50%,0) rotate(${i*6}deg)`;
+        faceEl.appendChild(t);
+      }
+      // pattern-specific markers
+      switch(pattern){
+        case 1: addNumberMarkers(faceEl); break;
+        case 2: addNumberMarkers(faceEl); addSkeletonSVG(faceEl); break;
+        case 3: addCardinalMarkers(faceEl,['12','3','6','9']); break;
+        case 4: addDotRing(faceEl); break;
+        case 5: addNumberMarkers(faceEl); break;
+        case 6: addChronographSubdials(faceEl); break;
+        case 7: addCenterDigital(faceEl); break;
+        case 8: addThinIndices(faceEl); break;
+        case 9: addNumberMarkers(faceEl); break;
+        case 10: addBezelMarkers(faceEl); addDateWindow(faceEl); break;
+        case 11: addDotRing(faceEl); break;
+        case 12: add24HourRing(faceEl); break;
+        case 13: addArtDeco(faceEl); break;
+        case 14: addDiverIndices(faceEl); break;
+        case 15: addNumberMarkers(faceEl); break;
+        default: addNumberMarkers(faceEl);
+      }
+
+      const hour = document.createElement('div'); hour.className='hand hour'; hour.dataset.role='hour';
+      const minute = document.createElement('div'); minute.className='hand minute'; minute.dataset.role='minute';
+      const second = document.createElement('div'); second.className='hand second'; second.dataset.role='second';
+      const pin = document.createElement('div'); pin.className='pin';
+      faceEl.appendChild(hour); faceEl.appendChild(minute); faceEl.appendChild(second); faceEl.appendChild(pin);
+    }
+
+    // simpler circular numbers using rotate + translate so they sit on the circle
+    function addNumberMarkers(face, opts = {}) {
+      const radius = opts.radius || 86;
+      for (let i = 1; i <= 12; i++) {
+        const angle = (i % 12) * 30;
+        const el = document.createElement('div');
+        el.className = 'num-mark';
+        el.textContent = i;
+        // rotate to angle, translate upward by radius, then rotate back to keep upright
+        el.style.transform = `rotate(${angle}deg) translate(0, -${radius}px) rotate(-${angle}deg)`;
+        face.appendChild(el);
+      }
+    }
+
+    function addCardinalMarkers(face, labels){
+      const positions = { '12':0, '3':90, '6':180, '9':270 };
+      labels.forEach(lbl=>{
+        const angle = positions[lbl];
+        const el = document.createElement('div'); el.className='num-mark'; el.textContent = lbl;
+        el.style.transform = `rotate(${angle}deg) translate(0, -86px) rotate(-${angle}deg)`;
+        el.style.fontSize = '16px';
+        face.appendChild(el);
+      });
+    }
+
+    function addDotRing(face){
+      for (let i=0;i<12;i++){
+        const angle = i*30;
+        const dot = document.createElement('div'); dot.className='dot';
+        dot.style.left = '50%'; dot.style.top = '50%';
+        dot.style.transform = `rotate(${angle}deg) translate(0, -86px) rotate(-${angle}deg)`;
+        dot.style.width = '8px'; dot.style.height = '8px'; dot.style.borderRadius='50%'; dot.style.background='#fff';
+        face.appendChild(dot);
+      }
+    }
+
+    function addThinIndices(face){ /* intentionally small */ }
+    function addChronographSubdials(face){ const s1=document.createElement('div'); s1.className='subdial'; s1.style.right='28px'; s1.style.top='40px'; s1.textContent='30'; face.appendChild(s1); const s2=document.createElement('div'); s2.className='subdial'; s2.style.left='28px'; s2.style.top='40px'; s2.textContent='60'; face.appendChild(s2); }
+    function addCenterDigital(face){ const el=document.createElement('div'); el.style.position='absolute'; el.style.left='50%'; el.style.top='50%'; el.style.transform='translate(-50%,-50%)'; el.style.color='#fff'; el.style.fontWeight='800'; el.style.fontSize='20px'; el.style.background='rgba(0,0,0,0.4)'; el.style.padding='6px 12px'; el.style.borderRadius='8px'; el.dataset.digitalCenter='1'; el.textContent='--:--:--'; face.appendChild(el); }
+    function addBezelMarkers(face){ for(let i=0;i<12;i++){ const lbl=document.createElement('div'); lbl.className='num-mark'; lbl.style.transform=`rotate(${i*30}deg) translate(0,-92px) rotate(-${i*30}deg)`; lbl.style.fontSize='11px'; lbl.textContent=(i*5).toString(); face.appendChild(lbl);} }
+    function addDateWindow(face){ const d=document.createElement('div'); d.className='date-window'; d.textContent=(new Date()).getDate(); face.appendChild(d); }
+    function add24HourRing(face){ for(let i=0;i<24;i++){ const el=document.createElement('div'); el.className='num-mark'; el.style.transform=`rotate(${i*(360/24)}deg) translate(0,-64px) rotate(-${i*(360/24)}deg)`; el.style.fontSize='10px'; el.textContent = i===0? '0': i; face.appendChild(el);} }
+    function addArtDeco(face){ for (let r=60;r<=86;r+=8){ const ring=document.createElement('div'); ring.style.position='absolute'; ring.style.width=r+'px'; ring.style.height=r+'px'; ring.style.borderRadius='50%'; ring.style.left='calc(50% - '+(r/2)+'px)'; ring.style.top='calc(50% - '+(r/2)+'px)'; ring.style.border='1px solid rgba(255,255,255,0.03)'; face.appendChild(ring);} addNumberMarkers(face,{style:'modern'}); }
+    function addDiverIndices(face){ addCardinalMarkers(face,['12','3','6','9']); addDotRing(face); }
+    function addSkeletonSVG(face){ const svgNS='http://www.w3.org/2000/svg'; const svg=document.createElementNS(svgNS,'svg'); svg.setAttribute('viewBox','0 0 100 100'); svg.className='skeleton-svg'; const g=document.createElementNS(svgNS,'g'); g.setAttribute('fill','none'); g.setAttribute('stroke','#fff'); g.setAttribute('stroke-width','0.6'); const c1=document.createElementNS(svgNS,'circle'); c1.setAttribute('cx','50'); c1.setAttribute('cy','50'); c1.setAttribute('r','18'); g.appendChild(c1); svg.appendChild(g); face.appendChild(svg); }
+
+    // Time and update loop
+    function updateAll(){
+      const now = new Date();
+      document.querySelectorAll('.watch').forEach(card=>{
+        const id = card.dataset.id;
+        const w = state.watches.find(x=>x.id===id);
+        if (!w) return;
+        const tz = w.tz;
+        const face = card.querySelector('.face');
+        const timeEl = card.querySelector('[data-time]');
+        const dateEl = card.querySelector('[data-date]');
+        const offsetNode = card.querySelector('[data-offset]').childNodes[0];
+
+        try{
+          const fmtTime = new Intl.DateTimeFormat(undefined,{timeZone:tz,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now);
+          const fmtDate = new Intl.DateTimeFormat(undefined,{timeZone:tz,year:'numeric',month:'short',day:'numeric'}).format(now);
+          timeEl.textContent = fmtTime;
+          dateEl.textContent = fmtDate;
+        }catch(e){ timeEl.textContent='Invalid TZ'; dateEl.textContent=''; }
+
+        const off = offsetMinutesForZone(now,tz);
+        offsetNode.textContent = off===null ? 'UTC?' : formatOffset(off);
+
+        const parts = partsForTime(now,tz);
+        if (parts){
+          const hh = parts.hour%12, mm=parts.minute, ss=parts.second;
+          const hA=(hh + mm/60 + ss/3600)*30;
+          const mA=(mm + ss/60)*6;
+          const sA=ss*6;
+          const hEl = face.querySelector('[data-role="hour"]');
+          const mEl = face.querySelector('[data-role="minute"]');
+          const sEl = face.querySelector('[data-role="second"]');
+          if (hEl) hEl.style.transform = `translate(-50%,-50%) rotate(${hA}deg)`;
+          if (mEl) mEl.style.transform = `translate(-50%,-50%) rotate(${mA}deg)`;
+          if (sEl) sEl.style.transform = `translate(-50%,-50%) rotate(${sA}deg)`;
+          const center = face.querySelector('[data-digital-center]');
+          if (center) center.textContent = `${String(parts.hour).padStart(2,'0')}:${String(parts.minute).padStart(2,'0')}:${String(parts.second).padStart(2,'0')}`;
+          const dateWin = face.querySelector('.date-window');
+          if (dateWin) dateWin.textContent = String(parts.day).padStart(2,'0');
+        }
+      });
+    }
+
+    let tickInterval = null;
+    function startTick(){
+      if (tickInterval) clearInterval(tickInterval);
+      const now = Date.now();
+      const delay = 1000 - (now % 1000);
+      setTimeout(()=>{ updateAll(); tickInterval = setInterval(updateAll,1000); }, delay);
+    }
+
+    // Intl helpers
+    function partsForTime(dt, tz) {
+      try{
+        const fmt = new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+        const parts = fmt.formatToParts(dt).reduce((a,p)=>{ if(p.type!=='literal') a[p.type]=Number(p.value); return a; },{});
+        return { year:parts.year, month:parts.month, day:parts.day, hour:parts.hour, minute:parts.minute, second:parts.second };
+      }catch(e){ return null; }
+    }
+    function offsetMinutesForZone(dt, zone){
+      try{ const p = partsForTime(dt,zone); if(!p) return null; const zoneMs=Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second); const utcMs=Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth(),dt.getUTCDate(),dt.getUTCHours(),dt.getUTCMinutes(),dt.getUTCSeconds()); return Math.round((zoneMs-utcMs)/60000);}catch(e){return null;}
+    }
+    function formatOffset(mins){ if(mins===null) return 'UTC?'; const sign = mins>=0?'+':'-'; const a=Math.abs(mins); const hh=String(Math.floor(a/60)).padStart(2,'0'); const mm=String(a%60).padStart(2,'0'); return `UTC${sign}${hh}:${mm}`; }
+
+    // Moon phase calculation (astronomical approximation)
+    function toJulianDate(date){
+      const year = date.getUTCFullYear();
+      const month = date.getUTCMonth() + 1;
+      const day = date.getUTCDate() + (date.getUTCHours()/24) + (date.getUTCMinutes()/(24*60)) + (date.getUTCSeconds()/(24*3600));
+      let y = year; let m = month;
+      if (m <= 2) { y -= 1; m += 12; }
+      const A = Math.floor(y/100);
+      const B = 2 - A + Math.floor(A/4);
+      const jd = Math.floor(365.25*(y+4716)) + Math.floor(30.6001*(m+1)) + day + B - 1524.5;
+      return jd;
+    }
+    function moonPhaseFraction(date){
+      const jd = toJulianDate(date);
+      const synodicMonth = 29.530588853;
+      const daysSince = jd - 2451550.1;
+      const phase = (daysSince / synodicMonth) % 1;
+      return (phase + 1) % 1;
+    }
+    function illuminatedFraction(phaseFrac){ return (1 - Math.cos(2 * Math.PI * phaseFrac)) / 2; }
+    function phaseName(phaseFrac){
+      if (phaseFrac < 0.01 || phaseFrac > 0.99) return 'New Moon';
+      if (phaseFrac < 0.25) return 'Waxing Crescent';
+      if (Math.abs(phaseFrac - 0.25) < 0.01) return 'First Quarter';
+      if (phaseFrac < 0.5) return 'Waxing Gibbous';
+      if (Math.abs(phaseFrac - 0.5) < 0.01) return 'Full Moon';
+      if (phaseFrac < 0.75) return 'Waning Gibbous';
+      if (Math.abs(phaseFrac - 0.75) < 0.01) return 'Last Quarter';
+      return 'Waning Crescent';
+    }
+    function ddmmyyyy(date){ const d = String(date.getDate()).padStart(2,'0'); const m = String(date.getMonth()+1).padStart(2,'0'); const y = date.getFullYear(); return `${d}:${m}:${y}`; }
+
+    // simplified curated phase -> image map (replace URLs with your preferred images)
+    const PHASE_IMAGE_MAP = {
+      "New Moon": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "Waxing Crescent": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "First Quarter": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "Waxing Gibbous": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "Full Moon": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "Waning Gibbous": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "Last Quarter": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg",
+      "Waning Crescent": "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg"
+    };
+    const MOON_DEFAULT_IMAGE = "https://www.nasa.gov/sites/default/files/thumbnails/image/edu_what_is_the_moon.jpg";
+
+    async function updateMoonForDate(dateStr){
+      const inputDate = new Date(dateStr + 'T00:00:00Z');
+      const phaseFrac = moonPhaseFraction(inputDate);
+      const illum = illuminatedFraction(phaseFrac);
+      const pct = Math.round(illum * 100);
+      const name = phaseName(phaseFrac);
+      const age = (phaseFrac * 29.530588853).toFixed(1);
+
+      moonIllum.textContent = `${pct}%`;
+      moonPhaseName.textContent = name;
+      moonAge.textContent = `age ${age} d`;
+      moonDateEl.textContent = ddmmyyyy(inputDate);
+
+      const imageUrl = PHASE_IMAGE_MAP[name] || MOON_DEFAULT_IMAGE;
+
+      moonImage.style.filter = 'blur(6px) saturate(0.6)';
+      moonImage.src = '';
+      moonCredit.textContent = 'Photo: NASA (fallback)';
+
+      const tmp = new Image();
+      tmp.crossOrigin = 'anonymous';
+      tmp.onload = () => { moonImage.src = tmp.src; moonImage.style.filter = 'none'; moonCredit.textContent = 'Photo: NASA (public domain)'; };
+      tmp.onerror = () => { moonImage.src = ''; moonImage.style.background = 'linear-gradient(180deg,#0f1220,#05060a)'; moonCredit.textContent = 'Image unavailable'; };
+      tmp.src = imageUrl;
+    }
+
+    // events
+    dateApply.addEventListener('click', async ()=>{ const val = dateInput.value || DEFAULT_DATE; state.moonDate = val; saveState(); await updateMoonForDate(val); });
+    addWatchBtn.addEventListener('click', ()=>{ const tz = tzSelect.value; if(!tz) return; const label = tz.includes('/') ? tz.split('/').pop().replace('_',' ') : tz; state.watches.push({ id: genId(), label, tz, pattern: Number(patternGlobal.value) || state.globalPattern || 1 }); saveState(); renderWatches(); });
+    patternGlobal.addEventListener('change', ()=>{ state.globalPattern = Number(patternGlobal.value); saveState(); });
+    applyAllBtn.addEventListener('click', ()=>{ const p = Number(patternGlobal.value); state.watches.forEach(w=>w.pattern=p); saveState(); renderWatches(); });
+
+    function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    // init
+    (function init(){
+      populateTimezoneSelect();
+      populatePatternGlobal();
+      dateInput.value = state.moonDate || DEFAULT_DATE;
+      renderWatches();
+      updateMoonForDate(dateInput.value || DEFAULT_DATE);
+      updateAll();
+      startTick();
+    })();
+
+    // register service worker
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/service-worker.js')
+        .then(() => console.log('Service Worker registered'))
+        .catch(err => console.warn('SW registration failed:', err));
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "name": "modern-watch-project",
+  "version": "1.0.0",
+  "description": "A project for showcasing modern watches with moon features.",
+  "main": "public/index.html",
+  "scripts": {
+    "start": "live-server public",
+    "build": "echo 'Building the project...'",
+    "test": "echo 'Running tests...'"
+  },
+  "keywords": [
+    "watches",
+    "modern",
+    "moon"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "dependencies": {
+    "live-server": "^1.2.1"
+  },
+  "devDependencies": {},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourusername/modern-watch-project.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yourusername/modern-watch-project/issues"
+  },
+  "homepage": "https://github.com/yourusername/modern-watch-project#readme"
+}
