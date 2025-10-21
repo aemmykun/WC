@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Modern Watch Clocks — Melbourne · Sarawak · Chiang Mai · Moon</title>
+  <link rel="stylesheet" href="styls.css">
+  <style>
+    /* minimal overrides to keep file self-contained for small layout tweaks */
+    .wrap{ width:100%; max-width:1100px; margin:0 auto; }
+    header{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:18px 0; }
+    .grid{ margin-top:6px; display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+    @media (max-width:1100px){ .grid{grid-template-columns:repeat(3,1fr)} }
+    @media (max-width:880px){ .grid{grid-template-columns:repeat(2,1fr)} }
+    @media (max-width:560px){ .grid{grid-template-columns:1fr} }
+    #card-moon { grid-column: span 2; }
+    @media (max-width:880px){ #card-moon { grid-column:auto } }
+    .theme-toggle{ cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Modern Watch Clocks + Moon Phase</h1>
+        <p class="lead">Melbourne, Kuching (Sarawak), Chiang Mai — plus a dedicated moon-phase tile.</p>
+      </div>
+      <div class="header-right" role="group" aria-label="Controls">
+        <div style="text-align:right;color:var(--muted);font-size:0.95rem">Updated live — browser times</div>
+        <button id="themeToggle" class="theme-toggle" aria-pressed="false" title="Toggle light / dark">🌙</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="grid" id="grid" role="list" aria-label="Clock grid"></section>
+    </main>
+
+    <div class="footer-note">Moon visualization is approximate and uses a simple terminator simulation; illumination and phase name are computed from the current date.</div>
+  </div>
+
+  <script>
+    // WATCH DEFINITIONS
+    const WATCHES = [
+      { id: 'melb', label: 'Melbourne', tz: 'Australia/Melbourne', subtitle: 'Victoria, Australia' },
+      { id: 'kch', label: 'Kuching (Sarawak)', tz: 'Asia/Kuching', subtitle: 'Sarawak, Malaysia (Borneo)' },
+      { id: 'chiang', label: 'Chiang Mai', tz: 'Asia/Bangkok', subtitle: 'Thailand' }
+    ];
+
+    const grid = document.getElementById('grid');
+
+    function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    // Build watch cards
+    WATCHES.forEach(w => {
+      const card = document.createElement('article');
+      card.className = 'watch-card';
+      card.id = 'card-' + w.id;
+      card.setAttribute('role','listitem');
+      card.innerHTML = `
+        <div class="meta-row">
+          <div>
+            <div class="title">${escapeHtml(w.label)}</div>
+            <div class="subtitle">${escapeHtml(w.subtitle)}</div>
+          </div>
+          <div class="subtitle tz-id" style="text-align:right">${escapeHtml(w.tz)}</div>
+        </div>
+
+        <div class="face-wrap">
+          <div class="watch-face" data-tz="${escapeHtml(w.tz)}" aria-label="${escapeHtml(w.label)} analog clock">
+          </div>
+        </div>
+
+        <div class="digital" aria-live="polite">
+          <div class="time-large" data-time-id>--:--:--</div>
+          <div class="tz-info" data-offset-id>UTC±--:-- · <span data-date-id>—</span></div>
+        </div>
+      `;
+      grid.appendChild(card);
+
+      // ticks & hands
+      const face = card.querySelector('.watch-face');
+      for (let i=0;i<60;i++){
+        const t = document.createElement('div');
+        t.className = 'tick' + (i%5===0 ? '' : ' small');
+        t.style.transform = `translate(-50%,0) rotate(${i*6}deg)`;
+        face.appendChild(t);
+      }
+      const hour = document.createElement('div'); hour.className='hand hour'; hour.dataset.role='hour';
+      const minute = document.createElement('div'); minute.className='hand minute'; minute.dataset.role='minute';
+      const second = document.createElement('div'); second.className='hand second'; second.dataset.role='second';
+      const pin = document.createElement('div'); pin.className='pin';
+      face.appendChild(hour); face.appendChild(minute); face.appendChild(second); face.appendChild(pin);
+    });
+
+    // Moon card
+    const moonCard = document.createElement('article');
+    moonCard.className = 'watch-card';
+    moonCard.id = 'card-moon';
+    moonCard.setAttribute('role','listitem');
+    moonCard.innerHTML = `
+      <div class="meta-row">
+        <div>
+          <div class="title">Moon Phase</div>
+          <div class="subtitle">Live lunar phase for current date (UTC)</div>
+        </div>
+        <div class="subtitle" style="text-align:right">Lunar</div>
+      </div>
+
+      <div class="face-wrap">
+        <div class="moon-canvas" aria-hidden="false">
+          <canvas id="moonCanvas" width="180" height="180" aria-label="Moon phase visualization"></canvas>
+        </div>
+      </div>
+
+      <div class="digital" aria-live="polite">
+        <div class="time-large" id="moon-illum">—%</div>
+        <div class="tz-info moon-meta" id="moon-phase-name">—</div>
+      </div>
+    `;
+    grid.appendChild(moonCard);
+
+    // Intl helpers
+    function partsForTime(dt, timeZone){
+      try {
+        const fmt = new Intl.DateTimeFormat('en-US', {
+          timeZone, year:'numeric', month:'2-digit', day:'2-digit',
+          hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false
+        });
+        const parts = fmt.formatToParts(dt).reduce((acc,p)=>{ if(p.type!=='literal') acc[p.type]=Number(p.value); return acc; }, {});
+        return { year:parts.year, month:parts.month, day:parts.day, hour:parts.hour, minute:parts.minute, second:parts.second };
+      } catch(e){ return null; }
+    }
+    function formatDigital(dt, tz){
+      try {
+        return {
+          time: new Intl.DateTimeFormat(undefined,{timeZone:tz,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(dt),
+          date: new Intl.DateTimeFormat(undefined,{timeZone:tz,year:'numeric',month:'short',day:'numeric'}).format(dt)
+        };
+      } catch(e){ return {time:null,date:null}; }
+    }
+    function offsetMinutesForZone(dt, zone){
+      try {
+        const p = partsForTime(dt, zone);
+        if(!p) return null;
+        const zoneUtcMs = Date.UTC(p.year, p.month-1, p.day, p.hour, p.minute, p.second);
+        const utcMs = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), dt.getUTCHours(), dt.getUTCMinutes(), dt.getUTCSeconds());
+        return Math.round((zoneUtcMs - utcMs)/60000);
+      } catch(e){ return null; }
+    }
+    function formatOffset(mins){
+      if (mins === null) return 'UTC?';
+      const sign = mins >=0 ? '+' : '-';
+      const a = Math.abs(mins);
+      return `UTC${sign}${String(Math.floor(a/60)).padStart(2,'0')}:${String(a%60).padStart(2,'0')}`;
+    }
+
+    // prepare tz-info placeholders
+    document.querySelectorAll('.tz-info').forEach(el=>{
+      if (el.classList.contains('moon-meta')) return;
+      el.innerHTML = '';
+      const t = document.createTextNode(''); el.appendChild(t);
+      el.appendChild(document.createTextNode(' · '));
+      const s = document.createElement('span'); s.dataset.dateId = true; s.textContent = '—'; el.appendChild(s);
+    });
+
+    // ---------- MOON CALC & CANVAS ----------
+    function toJulianDate(date){
+      const year = date.getUTCFullYear();
+      const month = date.getUTCMonth() + 1;
+      const day = date.getUTCDate() + (date.getUTCHours()/24) + (date.getUTCMinutes()/(24*60)) + (date.getUTCSeconds()/(24*3600));
+      let y = year, m = month;
+      if (m <= 2) { y -= 1; m += 12; }
+      const A = Math.floor(y/100);
+      const B = 2 - A + Math.floor(A/4);
+      return Math.floor(365.25*(y+4716)) + Math.floor(30.6001*(m+1)) + day + B - 1524.5;
+    }
+    function moonPhaseFraction(date){
+      const jd = toJulianDate(date);
+      const synodicMonth = 29.530588853;
+      const daysSince = jd - 2451550.1;
+      const phase = (daysSince / synodicMonth) % 1;
+      return (phase + 1) % 1;
+    }
+    function illuminatedFraction(phaseFrac){ return (1 - Math.cos(2 * Math.PI * phaseFrac)) / 2; }
+    function phaseName(phaseFrac){
+      if (phaseFrac < 0.01 || phaseFrac > 0.99) return 'New Moon';
+      if (phaseFrac < 0.25) return 'Waxing Crescent';
+      if (Math.abs(phaseFrac - 0.25) < 0.01) return 'First Quarter';
+      if (phaseFrac < 0.5) return 'Waxing Gibbous';
+      if (Math.abs(phaseFrac - 0.5) < 0.01) return 'Full Moon';
+      if (phaseFrac < 0.75) return 'Waning Gibbous';
+      if (Math.abs(phaseFrac - 0.75) < 0.01) return 'Last Quarter';
+      return 'Waning Crescent';
+    }
+
+    // deterministic PRNG
+    function seededRng(seed){
+      let s = (seed >>> 0) || 1;
+      return function(){ s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    }
+
+    // DPR-aware canvas prepare
+    function prepareMoonCanvas(canvasId='moonCanvas', baseSize=180){
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return null;
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      canvas.style.width = baseSize + 'px';
+      canvas.style.height = baseSize + 'px';
+      canvas.width = Math.round(baseSize * dpr);
+      canvas.height = Math.round(baseSize * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      return { canvas, ctx, size: baseSize };
+    }
+
+    // draw moon
+    function drawMoon(ctx, size, phaseFrac){
+      if (!ctx || !size) return;
+      ctx.clearRect(0,0,size,size);
+      const cx = size/2, cy = size/2, r = size * 0.42;
+
+      // glow
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx,cy,r+4,0,Math.PI*2);
+      const glow = ctx.createRadialGradient(cx,cy,r*0.2,cx,cy,r+10);
+      glow.addColorStop(0,'rgba(255,255,255,0.03)'); glow.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle = glow; ctx.fill(); ctx.restore();
+
+      // base grad
+      ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2);
+      const baseGrad = ctx.createRadialGradient(cx - r*0.2, cy - r*0.2, r*0.1, cx, cy, r);
+      if (document.documentElement.classList.contains('light-mode')){
+        baseGrad.addColorStop(0,'#f6f7f8'); baseGrad.addColorStop(0.5,'#e6e9ec'); baseGrad.addColorStop(1,'#cbd3db');
+      } else {
+        baseGrad.addColorStop(0,'#e6e8ea'); baseGrad.addColorStop(0.6,'#c6ccd3'); baseGrad.addColorStop(1,'#9ca6ad');
+      }
+      ctx.fillStyle = baseGrad; ctx.fill(); ctx.restore();
+
+      // terminator
+      const phi = 2 * Math.PI * phaseFrac;
+      const k = Math.cos(phi);
+      const offsetX = k * r * 0.75;
+
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.clip();
+      ctx.beginPath(); ctx.arc(cx + offsetX, cy, r, 0, Math.PI*2);
+      const litGrad = ctx.createRadialGradient(cx + offsetX - r*0.2, cy - r*0.2, r*0.05, cx + offsetX, cy, r);
+      litGrad.addColorStop(0,'#ffffff'); litGrad.addColorStop(0.45,'#f0f3f7'); litGrad.addColorStop(1,'#cbd2da');
+      ctx.fillStyle = litGrad; ctx.fill();
+
+      ctx.globalCompositeOperation = 'lighter';
+      const rim = ctx.createRadialGradient(cx,cy,r*0.8,cx,cy,r*1.3);
+      rim.addColorStop(0,'rgba(255,255,255,0.02)'); rim.addColorStop(1,'rgba(255,255,255,0)');
+      ctx.fillStyle = rim; ctx.fillRect(cx - r - 10, cy - r - 10, (r+20)*2, (r+20)*2);
+      ctx.restore();
+
+      // deterministic craters (seeded by UTC day + phase)
+      ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.clip();
+      const now = new Date();
+      const utcDay = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 86400000);
+      const seed = ((Math.floor(phaseFrac * 1e6) ^ utcDay) >>> 0);
+      const rnd = seededRng(seed);
+      for (let i=0;i<12;i++){
+        const ang = rnd()*Math.PI*2;
+        const rad = rnd()*r*0.72;
+        const px = cx + Math.cos(ang)*rad;
+        const py = cy + Math.sin(ang)*rad;
+        const cr = Math.max(1, Math.round(rnd()*r*0.08 + (size*0.004)));
+        const darkness = 0.05 + rnd()*0.12;
+        const litCenterX = cx + offsetX, litCenterY = cy;
+        const distToLit = Math.hypot(px - litCenterX, py - litCenterY);
+        const litFactor = 1 - Math.min(1, distToLit / (r * 1.2));
+        const effectiveDark = darkness * (1 - 0.6 * litFactor);
+        ctx.beginPath(); ctx.fillStyle = `rgba(0,0,0,${effectiveDark})`; ctx.arc(px,py,cr,0,Math.PI*2); ctx.fill();
+      }
+      ctx.restore();
+
+      // rim
+      ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.stroke();
+    }
+
+    // update moon
+    function updateMoon(date){
+      const prepared = prepareMoonCanvas('moonCanvas', 180);
+      if (!prepared) return;
+      const { ctx, size } = prepared;
+      const phaseFrac = moonPhaseFraction(date);
+      const illum = illuminatedFraction(phaseFrac);
+      const pct = Math.round(illum * 100);
+      drawMoon(ctx, size, phaseFrac);
+      const pctEl = document.getElementById('moon-illum');
+      const nameEl = document.getElementById('moon-phase-name');
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (nameEl) nameEl.textContent = `${phaseName(phaseFrac)} · age ${(phaseFrac*29.53).toFixed(1)}d`;
+    }
+
+    // ---------- CLOCK UPDATES ----------
+    function updateAll(){
+      const now = new Date();
+      WATCHES.forEach(w=>{
+        const card = document.getElementById('card-'+w.id);
+        const face = card.querySelector('.watch-face');
+        const tz = w.tz;
+        const parts = partsForTime(now, tz);
+        const digital = formatDigital(now, tz);
+        const offsetMin = offsetMinutesForZone(now, tz);
+        const timeEl = card.querySelector('[data-time-id]');
+        const dateEl = card.querySelector('[data-date-id]');
+        const offsetEl = card.querySelector('[data-offset-id]');
+        if (digital.time){
+          timeEl.textContent = digital.time;
+          dateEl.textContent = digital.date;
+          offsetEl.childNodes[0] && (offsetEl.childNodes[0].textContent = formatOffset(offsetMin) + ' · ');
+        } else {
+          timeEl.textContent = 'Invalid TZ'; dateEl.textContent = ''; offsetEl.textContent = '—';
+        }
+        if (parts){
+          let hh = parts.hour % 12;
+          const mm = parts.minute; const ss = parts.second;
+          const hourAngle = (hh + mm/60 + ss/3600) * 30;
+          const minuteAngle = (mm + ss/60) * 6;
+          const secondAngle = ss * 6;
+          const hEl = face.querySelector('[data-role="hour"]');
+          const mEl = face.querySelector('[data-role="minute"]');
+          const sEl = face.querySelector('[data-role="second"]');
+          hEl.style.transform = `translate(-50%,-50%) rotate(${hourAngle}deg)`;
+          mEl.style.transform = `translate(-50%,-50%) rotate(${minuteAngle}deg)`;
+          sEl.style.transform = `translate(-50%,-50%) rotate(${secondAngle}deg)`;
+        } else {
+          face.querySelectorAll('.hand').forEach(h=>h.style.opacity = 0.2);
+        }
+      });
+      // moon (cheap to update once per second)
+      updateMoon(new Date());
+    }
+
+    // symmetry check
+    function verifySymmetry(){
+      document.querySelectorAll('.watch-face').forEach(face=>{
+        const rect = face.getBoundingClientRect();
+        const faceCenter = { x: rect.left + rect.width/2, y: rect.top + rect.height/2 };
+        const pin = face.querySelector('.pin');
+        if (!pin) return;
+        const pr = pin.getBoundingClientRect();
+        const pinCenter = { x: pr.left + pr.width/2, y: pr.top + pr.height/2 };
+        const dx = Math.abs(faceCenter.x - pinCenter.x), dy = Math.abs(faceCenter.y - pinCenter.y);
+        const thresh = 1.5;
+        if (dx > thresh || dy > thresh) console.warn(`Watch-face misaligned: ${face.closest('.watch-card')?.id || 'unknown'} dx=${dx.toFixed(2)} dy=${dy.toFixed(2)}`);
+      });
+    }
+    window.addEventListener('resize', ()=> setTimeout(verifySymmetry, 120));
+
+    // tick sync
+    function startTick(){
+      const now = Date.now(); const delay = 1000 - (now % 1000);
+      setTimeout(()=>{
+        updateAll();
+        setTimeout(verifySymmetry, 50);
+        setInterval(updateAll, 1000);
+      }, delay);
+    }
+
+    // THEME TOGGLE (persisted)
+    const themeBtn = document.getElementById('themeToggle');
+    function applyTheme(theme){
+      const root = document.documentElement;
+      if (theme === 'light'){ root.classList.add('light-mode'); themeBtn.setAttribute('aria-pressed','true'); themeBtn.textContent='☀️'; }
+      else { root.classList.remove('light-mode'); themeBtn.setAttribute('aria-pressed','false'); themeBtn.textContent='🌙'; }
+      try { localStorage.setItem('wc-theme', theme); } catch(e){}
+      root.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+      updateMoon(new Date());
+    }
+    function toggleTheme(){ applyTheme(document.documentElement.classList.contains('light-mode') ? 'dark' : 'light'); }
+    themeBtn.addEventListener('click', toggleTheme);
+    (function initTheme(){
+      let saved = null; try { saved = localStorage.getItem('wc-theme'); } catch(e){}
+      if (saved === 'light' || saved === 'dark') applyTheme(saved);
+      else applyTheme(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    })();
+
+    // initial render & start
+    updateAll();
+    startTick();
+  </script>
+</body>
+</html>
